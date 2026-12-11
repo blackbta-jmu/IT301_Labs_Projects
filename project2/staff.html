@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <link rel="stylesheet" href="style.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inventory Staff</title>
+</head>
+
+<body>
+    <h1>Inventory Staff</h1>
+    <button type="button" id="logout">Logout</button>
+
+    <h2>Low Stock Alerts</h2>
+    <p id="alerts"></p>
+
+    <h2>Products</h2>
+    <label for="search">Search:</label>
+    <input type="text" id="search" placeholder="Name, ID, category or supplier">
+    <label for="categoryFilter">Category:</label>
+    <select id="categoryFilter"></select>
+    <p id="message"></p>
+    <table border="1">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Description</th>
+                <th>Category</th>
+                <th>Quantity</th>
+                <th>Price</th>
+                <th>Supplier</th>
+                <th>Last Updated</th>
+                <th>Update Quantity</th>
+            </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+    </table>
+    <p id="emptyMessage"></p>
+
+    <h2>Inventory Report</h2>
+    <p id="report"></p>
+    <ul id="categoryReport"></ul>
+
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+    <script>
+        // Firebase configuration
+        const firebaseConfig = {
+            apiKey: "AIzaSyDA6ROAZezsZaw4FxGivBWhw0RxvyFmo6s",
+            authDomain: "inventoryproject-d76a3.firebaseapp.com",
+            projectId: "inventoryproject-d76a3",
+            storageBucket: "inventoryproject-d76a3.firebasestorage.app",
+            messagingSenderId: "602088017578",
+            appId: "1:602088017578:web:f4b630c8b63a3ec4d7cad3",
+            measurementId: "G-B9DBE8P19B"
+        };
+
+        // Connect to Firebase
+        firebase.initializeApp(firebaseConfig);
+
+        // Connect to Firestore
+        const db = firebase.firestore();
+        const auth = firebase.auth();
+        const productsRef = db.collection("product");
+
+        const logout = document.getElementById("logout");
+        const alerts = document.getElementById("alerts");
+        const search = document.getElementById("search");
+        const categoryFilter = document.getElementById("categoryFilter");
+        const message = document.getElementById("message");
+        const rows = document.getElementById("rows");
+        const emptyMessage = document.getElementById("emptyMessage");
+        const report = document.getElementById("report");
+        const categoryReport = document.getElementById("categoryReport");
+        let products = [];
+        // Login verification/r check
+        auth.onAuthStateChanged(async function (user) {
+            if (user === null) {
+                window.location.href = "index.html";
+                return;
+            }
+            try {
+                const userDoc = await db.collection("users").doc(user.uid).get();
+                if (!userDoc.exists) {
+                    alert("No user record found for this account.");
+                    return;
+                }
+                if (userDoc.data().role === "manager") {
+                    window.location.href = "manager.html";
+                    return;
+                }
+                loadProducts();
+            } catch (error) {
+                console.error("Firebase error:", error);
+                alert("Could not check your role.");
+            }
+        });
+
+        logout.addEventListener('click', async function (event) {
+            await auth.signOut();
+            window.location.href = "index.html";
+        });
+        // Retrieves products
+        async function loadProducts() {
+            try {
+                const snapshot = await productsRef.get();
+                products = [];
+                snapshot.forEach(function (doc) {
+                    const data = doc.data();
+                    products.push({
+                        id: doc.id,
+                        pid: data.pid || "",
+                        name: data.name || "",
+                        description: data.description || "",
+                        category: data.category || "",
+                        quantity: Number(data.quantity) || 0,
+                        price: Number(data.price) || 0,
+                        supplier: data.supplier || "",
+                        lowAt: data.lowAt === undefined ? 5 : Number(data.lowAt),
+                        lastUpdated: data.lastUpdated
+                    });
+                });
+                showProducts();
+            } catch (error) {
+                console.error("Firebase error:", error);
+                alert("Could not retrieve your data.");
+            }
+        }
+        // date formatting function
+        function formatDate(timestamp) {
+            if (timestamp && timestamp.toDate) {
+                return timestamp.toDate().toLocaleDateString();
+            }
+            return "";
+        }
+        function addCell(row, text) {
+            const cell = document.createElement("td");
+            cell.textContent = text;
+            row.appendChild(cell);
+        }
+
+        // Fill the category dropdown from the products that exist
+        function updateCategoryFilter() {
+            const chosen = categoryFilter.value;
+            const names = [];
+            for (let i = 0; i < products.length; i++) {
+                if (products[i].category !== "" && !names.includes(products[i].category)) {
+                    names.push(products[i].category);
+                }
+            }
+            names.sort();
+            categoryFilter.innerHTML = "";
+            const all = document.createElement("option");
+            all.value = "";
+            all.textContent = "All categories";
+            categoryFilter.appendChild(all);
+            for (let i = 0; i < names.length; i++) {
+                const option = document.createElement("option");
+                option.value = names[i];
+                option.textContent = names[i];
+                categoryFilter.appendChild(option);
+            }
+            categoryFilter.value = names.includes(chosen) ? chosen : "";
+        }
+
+        // Draw the table, alerts and report
+        function showProducts() {
+            updateCategoryFilter();
+            const searchText = search.value.trim().toLowerCase();
+            const chosenCategory = categoryFilter.value;
+            rows.innerHTML = "";
+            let shown = 0;
+            for (let i = 0; i < products.length; i++) {
+                const p = products[i];
+                const text = (p.pid + " " + p.name + " " + p.description + " " + p.category + " " + p.supplier).toLowerCase();
+                if (searchText !== "" && !text.includes(searchText)) continue;
+                if (chosenCategory !== "" && p.category !== chosenCategory) continue;
+                const row = document.createElement("tr");
+                addCell(row, p.pid);
+                addCell(row, p.name);
+                addCell(row, p.description);
+                addCell(row, p.category);
+                addCell(row, p.quantity <= p.lowAt ? p.quantity + " (LOW)" : p.quantity);
+                addCell(row, "$" + p.price.toFixed(2));
+                addCell(row, p.supplier);
+                addCell(row, formatDate(p.lastUpdated));
+                const actions = document.createElement("td");
+                const input = document.createElement("input");
+                input.type = "number";
+                input.min = "0";
+                input.value = p.quantity;
+                input.setAttribute("aria-label", "New quantity for " + p.name);
+                const button = document.createElement("button");
+                button.type = "button";
+                button.textContent = "Update";
+                button.dataset.id = p.id;
+                actions.appendChild(input);
+                actions.appendChild(button);
+                row.appendChild(actions);
+                rows.appendChild(row);
+                shown++;
+            }
+            emptyMessage.textContent = shown === 0 ? "No products to show." : "";
+            showAlertsAndReport();
+        }
+        function showAlertsAndReport() {
+            const lowItems = [];
+            let totalUnits = 0;
+            const unitsByCategory = {};
+            for (let i = 0; i < products.length; i++) {
+                const p = products[i];
+                if (p.quantity <= p.lowAt) {
+                    lowItems.push(p.name + " (" + p.quantity + " left)");
+                }
+                totalUnits += p.quantity;
+                const c = p.category === "" ? "Uncategorized" : p.category;
+                unitsByCategory[c] = (unitsByCategory[c] || 0) + p.quantity;
+            }
+            alerts.textContent = lowItems.length > 0 ? lowItems.join(", ") : "No low stock items.";
+            report.textContent = "Products: " + products.length + " | Total units: " + totalUnits +
+                " | Low stock items: " + lowItems.length;
+            categoryReport.innerHTML = "";
+            for (const c in unitsByCategory) {
+                const item = document.createElement("li");
+                item.textContent = c + ": " + unitsByCategory[c] + " units";
+                categoryReport.appendChild(item);
+            }
+        }
+        search.addEventListener('input', showProducts);
+        categoryFilter.addEventListener('change', showProducts);
+        rows.addEventListener('click', async function (event) {
+            const id = event.target.dataset.id;
+            if (id === undefined) return;
+            const input = event.target.parentElement.querySelector("input");
+            const newQuantity = Number(input.value);
+            if (input.value.trim() === "" || !Number.isInteger(newQuantity) || newQuantity < 0) {
+                message.textContent = "Quantity must be a whole number of 0 or more.";
+                return;
+            }
+            message.textContent = "";
+            try {
+                await productsRef.doc(id).update({
+                    quantity: newQuantity,
+                    lastUpdated: firebase.firestore.FieldValue.serverTimestamp()
+                });
+                alert('Quantity updated successfully');
+                loadProducts();
+            } catch (error) {
+                console.error("Firebase error:", error);
+                alert("Could not update the quantity.");
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <link rel="stylesheet" href="style.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inventory Manager</title>
+</head>
+
+<body>
+    // Welcome to the Page. Most time was spent here
+    // the staff page was mostly copy and paste
+    <h1>Inventory Manager</h1>
+    <button type="button" id="logout">Logout</button>
+
+    <h2>Low Stock Alerts</h2>
+    <p id="alerts"></p>
+
+    <h2 id="formTitle">Add Product</h2>
+    <label for="pid">Product ID:</label>
+    <input type="text" id="pid">
+    <br><br>
+    <label for="productName">Name:</label>
+    <input type="text" id="productName">
+    <br><br>
+    <label for="description">Description:</label>
+    <input type="text" id="description">
+    <br><br>
+    <label for="category">Category:</label>
+    <input type="text" id="category">
+    <br><br>
+    <label for="quantity">Quantity:</label>
+    <input type="number" id="quantity" min="0">
+    <br><br>
+    <label for="price">Price ($):</label>
+    <input type="number" id="price" min="0" step="0.01">
+    <br><br>
+    <label for="supplier">Supplier:</label>
+    <input type="text" id="supplier">
+    <br><br>
+    <label for="lowAt">Low stock alert at:</label>
+    <input type="number" id="lowAt" min="0" value="5">
+    <br><br>
+    <button type="button" id="save">Save Product</button>
+    <button type="button" id="cancel">Clear Form</button>
+    <p id="message"></p>
+
+    <h2>Products</h2>
+    <label for="search">Search:</label>
+    <input type="text" id="search" placeholder="Name, ID, category or supplier">
+    <label for="categoryFilter">Category:</label>
+    <select id="categoryFilter"></select>
+    <br><br>
+    <table border="1">
+        // I hated the table and writing it it. 10/10 wouldn't recommend
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Description</th>
+                <th>Category</th>
+                <th>Quantity</th>
+                <th>Price</th>
+                <th>Supplier</th>
+                <th>Date Added</th>
+                <th>Last Updated</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+    </table>
+    <p id="emptyMessage"></p>
+
+    <h2>Inventory Report</h2>
+    <p id="report"></p>
+    <ul id="categoryReport"></ul>
+
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+    <script>
+        // Firebase configuration
+        const firebaseConfig = {
+            apiKey: "AIzaSyDA6ROAZezsZaw4FxGivBWhw0RxvyFmo6s",
+            authDomain: "inventoryproject-d76a3.firebaseapp.com",
+            projectId: "inventoryproject-d76a3",
+            storageBucket: "inventoryproject-d76a3.firebasestorage.app",
+            messagingSenderId: "602088017578",
+            appId: "1:602088017578:web:f4b630c8b63a3ec4d7cad3",
+            measurementId: "G-B9DBE8P19B"
+        };
+
+        // Connect to Firebase
+        firebase.initializeApp(firebaseConfig);
+
+        // Connect to Firestore
+        const db = firebase.firestore();
+        const auth = firebase.auth();
+        const productsRef = db.collection("product");
+
+        const logout = document.getElementById("logout");
+        const alerts = document.getElementById("alerts");
+        const formTitle = document.getElementById("formTitle");
+        const pid = document.getElementById("pid");
+        const productName = document.getElementById("productName");
+        const description = document.getElementById("description");
+        const category = document.getElementById("category");
+        const quantity = document.getElementById("quantity");
+        const price = document.getElementById("price");
+        const supplier = document.getElementById("supplier");
+        const lowAt = document.getElementById("lowAt");
+        const save = document.getElementById("save");
+        const cancel = document.getElementById("cancel");
+        const message = document.getElementById("message");
+        const search = document.getElementById("search");
+        const categoryFilter = document.getElementById("categoryFilter");
+        const rows = document.getElementById("rows");
+        const emptyMessage = document.getElementById("emptyMessage");
+        const report = document.getElementById("report");
+        const categoryReport = document.getElementById("categoryReport");
+        let products = [];
+        let editingId = null;
+        // Only managers can stay on this page
+        auth.onAuthStateChanged(async function (user) {
+            if (user === null) {
+                window.location.href = "index.html";
+                return;
+            }
+            try {
+                const userDoc = await db.collection("users").doc(user.uid).get();
+                if (!userDoc.exists) {
+                    alert("No user record found for this account.");
+                    return;
+                }
+                if (userDoc.data().role !== "manager") {
+                    window.location.href = "staff.html";
+                    return;
+                }
+                loadProducts();
+            } catch (error) {
+                console.error("Firebase error:", error);
+                alert("Could not check your role.");
+            }
+        });
+        logout.addEventListener('click', async function (event) {
+            await auth.signOut();
+            window.location.href = "index.html";
+        });
+        // Get all products from Firestore
+        async function loadProducts() {
+            try {
+                const snapshot = await productsRef.get();
+                products = [];
+                snapshot.forEach(function (doc) {
+                    const data = doc.data();
+                    products.push({
+                        id: doc.id,
+                        pid: data.pid || "",
+                        name: data.name || "",
+                        description: data.description || "",
+                        category: data.category || "",
+                        quantity: Number(data.quantity) || 0,
+                        price: Number(data.price) || 0,
+                        supplier: data.supplier || "",
+                        lowAt: data.lowAt === undefined ? 5 : Number(data.lowAt),
+                        dateAdded: data.dateAdded,
+                        lastUpdated: data.lastUpdated
+                    });
+                });
+                showProducts();
+            } catch (error) {
+                console.error("Firebase error:", error);
+                alert("Could not retrieve your data.");
+            }
+        }
+        // Date formatting
+        function formatDate(timestamp) {
+            if (timestamp && timestamp.toDate) {
+                return timestamp.toDate().toLocaleDateString();
+            }
+            return "";
+        }
+        // For adding more products
+        function addCell(row, text) {
+            const cell = document.createElement("td");
+            cell.textContent = text;
+            row.appendChild(cell);
+        }
+
+        function addButton(cell, text, action, id) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = text;
+            button.dataset.action = action;
+            button.dataset.id = id;
+            cell.appendChild(button);
+        }
+
+        // Fill the category dropdown from the products that exist
+        function updateCategoryFilter() {
+            const chosen = categoryFilter.value;
+            const names = [];
+            for (let i = 0; i < products.length; i++) {
+                if (products[i].category !== "" && !names.includes(products[i].category)) {
+                    names.push(products[i].category);
+                }
+            }
+            names.sort();
+            categoryFilter.innerHTML = "";
+            const all = document.createElement("option");
+            all.value = "";
+            all.textContent = "All categories";
+            categoryFilter.appendChild(all);
+            for (let i = 0; i < names.length; i++) {
+                const option = document.createElement("option");
+                option.value = names[i];
+                option.textContent = names[i];
+                categoryFilter.appendChild(option);
+            }
+            categoryFilter.value = names.includes(chosen) ? chosen : "";
+        }
+
+        // Make table, alerts and report
+        function showProducts() {
+            updateCategoryFilter();
+            const searchText = search.value.trim().toLowerCase();
+            const chosenCategory = categoryFilter.value;
+
+            rows.innerHTML = "";
+            let shown = 0;
+            for (let i = 0; i < products.length; i++) {
+                const p = products[i];
+                const text = (p.pid + " " + p.name + " " + p.description + " " + p.category + " " + p.supplier).toLowerCase();
+                if (searchText !== "" && !text.includes(searchText)) continue;
+                if (chosenCategory !== "" && p.category !== chosenCategory) continue;
+
+                const row = document.createElement("tr");
+                addCell(row, p.pid);
+                addCell(row, p.name);
+                addCell(row, p.description);
+                addCell(row, p.category);
+                addCell(row, p.quantity <= p.lowAt ? p.quantity + " (LOW)" : p.quantity);
+                addCell(row, "$" + p.price.toFixed(2));
+                addCell(row, p.supplier);
+                addCell(row, formatDate(p.dateAdded));
+                addCell(row, formatDate(p.lastUpdated));
+                const actions = document.createElement("td");
+                addButton(actions, "Edit", "edit", p.id);
+                addButton(actions, "Delete", "delete", p.id);
+                row.appendChild(actions);
+                rows.appendChild(row);
+                shown++;
+            }
+            showAlertsAndReport();
+        }
+        function showAlertsAndReport() {
+            const lowItems = [];
+            let totalUnits = 0;
+            let totalValue = 0;
+            const unitsByCategory = {};
+            for (let i = 0; i < products.length; i++) {
+                const p = products[i];
+                if (p.quantity <= p.lowAt) {
+                    lowItems.push(p.name + " (" + p.quantity + " left)");
+                }
+                totalUnits += p.quantity;
+                totalValue += p.quantity * p.price;
+                const c = p.category === "" ? "Uncategorized" : p.category;
+                unitsByCategory[c] = (unitsByCategory[c] || 0) + p.quantity;
+            }
+            alerts.textContent = lowItems.length > 0 ? lowItems.join(", ") : "No low stock items.";
+            report.textContent = "Products: " + products.length + " | Total units: " + totalUnits +
+                " | Total value: $" + totalValue.toFixed(2) + " | Low stock items: " + lowItems.length;
+
+            categoryReport.innerHTML = "";
+            for (const c in unitsByCategory) {
+                const item = document.createElement("li");
+                item.textContent = c + ": " + unitsByCategory[c] + " units";
+                categoryReport.appendChild(item);
+            }
+        }
+
+        // Check form and return an error msg or "" if it is valid
+        function validateForm() {
+            if (pid.value.trim() === "") return "Product ID is required.";
+            if (productName.value.trim() === "") return "Product name is required.";
+            if (category.value.trim() === "") return "Category is required.";
+
+            if (quantity.value.trim() === "") return "Quantity is required.";
+            const q = Number(quantity.value);
+            if (!Number.isInteger(q) || q < 0) return "Quantity must be a whole number of 0 or more.";
+
+            if (price.value.trim() === "") return "Price is required.";
+            const pr = Number(price.value);
+            if (isNaN(pr) || pr < 0) return "Price must be a number of 0 or more.";
+
+            if (lowAt.value.trim() === "") return "Low stock alert level is required.";
+            const l = Number(lowAt.value);
+            if (!Number.isInteger(l) || l < 0) return "Low stock alert level must be a whole number of 0 or more.";
+
+            for (let i = 0; i < products.length; i++) {
+                if (products[i].pid === pid.value.trim() && products[i].id !== editingId) {
+                    return "That Product ID is already used by another product.";
+                }
+            }
+            return "";
+        }
+
+        function clearForm() {
+            pid.value = "";
+            productName.value = "";
+            description.value = "";
+            category.value = "";
+            quantity.value = "";
+            price.value = "";
+            supplier.value = "";
+            lowAt.value = 5;
+            editingId = null;
+            formTitle.textContent = "Add Product";
+            message.textContent = "";
+        }
+
+        save.addEventListener('click', async function (event) {
+            const error = validateForm();
+            if (error !== "") {
+                message.textContent = error;
+                return;
+            }
+            message.textContent = "";
+
+            const now = firebase.firestore.FieldValue.serverTimestamp();
+            const data = {
+                pid: pid.value.trim(),
+                name: productName.value.trim(),
+                description: description.value.trim(),
+                category: category.value.trim(),
+                quantity: Number(quantity.value),
+                price: Number(price.value),
+                supplier: supplier.value.trim(),
+                lowAt: Number(lowAt.value),
+                lastUpdated: now
+            };
+
+            try {
+                if (editingId === null) {
+                    data.dateAdded = now;
+                    await productsRef.add(data);
+                    alert('Product added successfully');
+                } else {
+                    await productsRef.doc(editingId).update(data);
+                    alert('Product updated successfully');
+                }
+                clearForm();
+                loadProducts();
+            } catch (error) {
+                console.error("Firebase error:", error);
+                alert("Could not save your data.");
+            }
+        });
+        cancel.addEventListener('click', clearForm);
+        search.addEventListener('input', showProducts);
+        categoryFilter.addEventListener('change', showProducts);
+        // Edit and Delete buttons (one listener for the whole table)
+        rows.addEventListener('click', async function (event) {
+            const id = event.target.dataset.id;
+            const action = event.target.dataset.action;
+            if (id === undefined) return;
+            if (action === "edit") {
+                for (let i = 0; i < products.length; i++) {
+                    if (products[i].id === id) {
+                        pid.value = products[i].pid;
+                        productName.value = products[i].name;
+                        description.value = products[i].description;
+                        category.value = products[i].category;
+                        quantity.value = products[i].quantity;
+                        price.value = products[i].price;
+                        supplier.value = products[i].supplier;
+                        lowAt.value = products[i].lowAt;
+                    }
+                }
+                editingId = id;
+                formTitle.textContent = "Edit Product";
+                message.textContent = "";
+            }
+            if (action === "delete") {
+                if (!confirm("Delete this product?")) return;
+                try {
+                    await productsRef.doc(id).delete();
+                    alert('Product deleted successfully');
+                    if (editingId === id) clearForm();
+                    loadProducts();
+                } catch (error) {
+                    console.error("Firebase error:", error);
+                    alert("Idk how but you broke it. Should be able to delete it but ig not");
+                }
+            }
+        });
+    </script>
+</body>
+</html>
